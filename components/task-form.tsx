@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { addDays, pkDate, pkHM, pkToISO } from "@/lib/time";
-import type { Profile, Task } from "@/lib/types";
+import type { Goal, Profile, Task } from "@/lib/types";
 import { Button, Field, Modal, inputClass, useToast } from "./ui";
 
 type Errors = Partial<Record<"title" | "hours" | "start" | "due" | "form" | "owner", string>>;
@@ -37,6 +37,10 @@ export function TaskFormModal({
   const [dueDate, setDueDate] = useState("");
   const [dueTime, setDueTime] = useState("");
   const [owner, setOwner] = useState(userId);
+  const [goalList, setGoalList] = useState<Goal[]>([]);
+  // null = pick the matching approved goal automatically, "" = explicitly none.
+  const [weeklyId, setWeeklyId] = useState<string | null>(null);
+  const [monthlyId, setMonthlyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
 
@@ -58,6 +62,8 @@ export function TaskFormModal({
       setDueDate(pkDate(task.due_at));
       setDueTime(pkHM(task.due_at));
       setOwner(task.user_id);
+      setWeeklyId(task.weekly_goal_id ?? "");
+      setMonthlyId(task.monthly_goal_id ?? "");
     } else {
       const today = pkDate();
       const nowHM = pkHM();
@@ -70,9 +76,39 @@ export function TaskFormModal({
       setDueDate(nowHM >= "23:30" ? addDays(today, 1) : today);
       setDueTime(nowHM < "17:00" || nowHM >= "23:30" ? "18:00" : "23:59");
       setOwner(userId);
+      setWeeklyId(null);
+      setMonthlyId(null);
       keepDraft.current = true;
     }
   }, [open, task, userId]);
+
+  // Approved goals that cover the chosen date, for the person the task is for.
+  useEffect(() => {
+    if (!open || !startDate || !owner) return;
+    let active = true;
+    supabaseBrowser()
+      .from("goals")
+      .select("*")
+      .eq("user_id", owner)
+      .eq("status", "approved")
+      .lte("period_start", startDate)
+      .gte("period_end", startDate)
+      .then(({ data }) => {
+        if (!active) return;
+        const list = (data ?? []) as Goal[];
+        setGoalList(list);
+        const has = (id: string | null) => !id || list.some((g) => g.id === id);
+        setWeeklyId((v) => (has(v) ? v : null));
+        setMonthlyId((v) => (has(v) ? v : null));
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, owner, startDate]);
+  const weeklyGoals = goalList.filter((g) => g.period === "weekly");
+  const monthlyGoals = goalList.filter((g) => g.period === "monthly");
+  const effWeekly = weeklyId ?? weeklyGoals[0]?.id ?? "";
+  const effMonthly = monthlyId ?? monthlyGoals[0]?.id ?? "";
 
   function discard() {
     keepDraft.current = false;
@@ -107,6 +143,8 @@ export function TaskFormModal({
       estimated_hours: h,
       planned_start_at: startISO,
       due_at: dueISO,
+      weekly_goal_id: effWeekly || null,
+      monthly_goal_id: effMonthly || null,
     };
     const { error } = editing
       ? await sb.from("tasks").update(payload).eq("id", task!.id)
@@ -191,6 +229,42 @@ export function TaskFormModal({
             )}
           </Field>
         </div>
+        {weeklyGoals.length > 0 || monthlyGoals.length > 0 ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {weeklyGoals.length > 0 ? (
+              <Field label="Counts toward weekly goal">
+                {(p) => (
+                  <select {...p} className={inputClass} value={effWeekly} onChange={(e) => setWeeklyId(e.target.value)}>
+                    {weeklyGoals.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.title}
+                      </option>
+                    ))}
+                    <option value="">Not part of a goal</option>
+                  </select>
+                )}
+              </Field>
+            ) : null}
+            {monthlyGoals.length > 0 ? (
+              <Field label="Counts toward monthly goal">
+                {(p) => (
+                  <select {...p} className={inputClass} value={effMonthly} onChange={(e) => setMonthlyId(e.target.value)}>
+                    {monthlyGoals.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.title}
+                      </option>
+                    ))}
+                    <option value="">Not part of a goal</option>
+                  </select>
+                )}
+              </Field>
+            ) : null}
+          </div>
+        ) : !members ? (
+          <p className="rounded-xl bg-surface-2 px-3.5 py-2.5 text-[13px] text-muted">
+            No approved goal covers this date, so this task will not count toward a goal. Set goals on the Goals page.
+          </p>
+        ) : null}
         {!editing ? (
           <p className="rounded-xl bg-accent-tint px-3.5 py-2.5 text-[13px] text-ink">
             Once added, the due time and estimated hours are locked and the task cannot be deleted. Only the admin can change them.

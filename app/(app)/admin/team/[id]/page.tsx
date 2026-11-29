@@ -11,14 +11,10 @@ import { TaskDrawer } from "@/components/task-drawer";
 import { TaskFormModal } from "@/components/task-form";
 import { Avatar, Button, EmptyState, ErrorState, Field, Skeleton, StatCard, StatusBadge, cx, inputClass, stagger, staggerItem } from "@/components/ui";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { addDays, fmtDateTime, fmtDay, fmtHours, pkDate } from "@/lib/time";
+import { addDays, fmtDateTime, fmtDay, fmtHours, pkDate, weekStart } from "@/lib/time";
 import { downloadCsv, downloadPdf } from "@/lib/report";
-import { countedHours, displayStatus, normalizeTask, type Profile, type Task } from "@/lib/types";
-
-function weekStart(d: string) {
-  const dow = new Date(`${d}T12:00:00+05:00`).getUTCDay(); // 0 = Sunday
-  return addDays(d, -((dow + 6) % 7));
-}
+import { GoalProgressRow } from "@/components/goal-card";
+import { countedHours, displayStatus, normalizeGoal, normalizeTask, type GoalStats, type Profile, type Task } from "@/lib/types";
 
 export default function EmployeeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -33,6 +29,7 @@ export default function EmployeeDetailPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Task | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [goals, setGoals] = useState<GoalStats[]>([]);
   useTick();
 
   useEffect(() => {
@@ -56,13 +53,21 @@ export default function EmployeeDetailPage() {
     if (err) return setError(err.message);
     setError(null);
     setTasks((data as Task[]).map(normalizeTask));
+    const gs = await supabaseBrowser()
+      .from("goal_stats")
+      .select("*")
+      .eq("user_id", id)
+      .lte("period_start", to)
+      .gte("period_end", from)
+      .order("period_start", { ascending: false });
+    setGoals(((gs.data ?? []) as GoalStats[]).map(normalizeGoal));
   }, [id, from, to]);
 
   useEffect(() => {
     setTasks(null);
     load();
   }, [load]);
-  useTableChanges(["tasks"], load);
+  useTableChanges(["tasks", "goals"], load);
 
   const member = people.find((p) => p.id === id);
   const stats = useMemo(() => {
@@ -203,6 +208,19 @@ export default function EmployeeDetailPage() {
               <StatCard label="Late" value={stats.late} tone="danger" context={`${stats.overdue} overdue · ${stats.discarded} discarded`} />
             </motion.div>
           </motion.div>
+
+          {goals.length > 0 ? (
+            <section className="mt-8">
+              <h2 className="mb-3 text-lg font-semibold">Goals</h2>
+              <div className="card divide-y divide-line overflow-hidden">
+                {goals.map((g) => (
+                  <div key={g.id} className="p-4 sm:px-5">
+                    <GoalProgressRow g={g} />
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
 
           <section className="mt-8">
             {tasks.length === 0 ? (

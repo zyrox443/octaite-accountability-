@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { getTabId } from "@/lib/tab";
 import type { Notification, Profile } from "@/lib/types";
 import { ToastProvider, useToast } from "./ui";
 
@@ -75,7 +76,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   const signOut = useCallback(async () => {
-    await supabaseBrowser().auth.signOut();
+    const sb = supabaseBrowser();
+    // Leaving on purpose: mark this tab closed so it cannot keep an old "open tab" alive.
+    await sb.rpc("tab_closed", { p_tab_id: getTabId() }).then(() => {}, () => {});
+    await sb.auth.signOut();
     router.replace("/login");
   }, [router]);
 
@@ -211,7 +215,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
           setItems((list) => (list.some((x) => x.id === n.id) ? list : [n, ...list].slice(0, 60)));
           setShake((s) => s + 1);
           // Reminders show their own blocking pop-up with a siren instead of a toast.
-          if (n.type !== "reminder") toast({ title: n.title, body: n.body, tone: n.type === "task_approved" ? "success" : n.type === "task_submitted" || n.type === "signup_request" ? "info" : "error" });
+          if (n.type !== "reminder") toast({ title: n.title, body: n.body, tone: n.type === "task_approved" || n.type === "goal_approved" ? "success" : n.type === "task_submitted" || n.type === "signup_request" || n.type === "goal_submitted" ? "info" : "error" });
         },
       )
       .subscribe();

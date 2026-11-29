@@ -122,9 +122,10 @@ export default function SettingsPage() {
           <section className="flex flex-col gap-4 border-t border-line p-5">
             <h2 className="text-lg font-semibold">Running tasks</h2>
             <Field
-              label="Discard a running task after the app has been closed for (minutes)"
+              label="Wait this many minutes after a tab is closed before discarding a running task"
               error={errors.grace}
-              hint="A member must keep the app open in a browser tab while a task is running. They can switch tabs. If the app stays closed longer than this, the running task is discarded. A short allowance avoids losing work to a page refresh or a brief connection drop."
+              hint="A member must keep the app open in a browser tab while a task is running. If they close that tab, they can reopen the app within this time to keep the task; after that it is discarded. Locking or switching off a laptop with the tab left open never discards a task."
+
               className="max-w-[420px]"
             >
               {(p) => <input {...p} type="number" min="1" max="120" step="1" className={inputClass + " max-w-[140px] tnum"} value={grace} onChange={(e) => setGrace(e.target.value)} />}

@@ -4,6 +4,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Siren, TriangleAlert } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/supabase/url";
+import { getTabId } from "@/lib/tab";
 import { useAuth, useNotifications, useTableChanges } from "./providers";
 import { workedSeconds } from "@/lib/types";
 import { Button, Modal } from "./ui";
@@ -15,13 +17,15 @@ export const TASKS_CHANGED = "tasks:changed";
 export function announceTasksChanged() {
   window.dispatchEvent(new Event(TASKS_CHANGED));
 }
-const PresenceCtx = createContext<{ runningTask: Running }>({ runningTask: null });
+const PresenceCtx = createContext<{ runningTask: Running; graceMinutes: number }>({ runningTask: null, graceMinutes: 3 });
 export const usePresence = () => useContext(PresenceCtx);
 
 const HEARTBEAT_MS = 30_000;
 
 /**
- * - Tells the server "this person has the app open" every 30 seconds.
+ * - Tells the server "this tab is open" every 30 seconds, and "this tab was
+ *   closed" as it closes. Only a real tab close can discard a running task;
+ *   a sleeping or switched-off laptop sends nothing, so nothing is discarded.
  * - Warns before the tab is closed while a task is running.
  * - Shows a blocking reminder (with siren) until the member acknowledges it.
  */
@@ -29,24 +33,65 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
   const { profile } = useAuth();
   const uid = profile?.id;
   const [runningTask, setRunningTask] = useState<Running>(null);
+  const [graceMinutes, setGraceMinutes] = useState(3);
+
+  useEffect(() => {
+    if (!uid) return;
+    supabaseBrowser()
+      .from("settings")
+      .select("offline_grace_minutes")
+      .eq("id", 1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.offline_grace_minutes) setGraceMinutes(Number(data.offline_grace_minutes));
+      });
+  }, [uid]);
 
   // Heartbeat. Background tabs still fire timers (at least once a minute),
   // so switching to another tab keeps the member online.
   useEffect(() => {
     if (!uid) return;
     const sb = supabaseBrowser();
+    const tabId = getTabId();
+    let token: string | null = null;
     const beat = () => {
-      sb.rpc("heartbeat").then(() => {});
+      sb.auth.getSession().then(({ data }) => {
+        token = data.session?.access_token ?? token;
+      });
+      sb.rpc("heartbeat", { p_tab_id: tabId }).then(() => {});
     };
     beat();
+    const keep = sb.auth.onAuthStateChange((_e, session) => {
+      if (session?.access_token) token = session.access_token;
+    });
+    // The page is going away (tab closed, window closed, or a reload).
+    // A keepalive request is allowed to finish after the page has gone.
+    const onHide = () => {
+      if (!token) return;
+      fetch(`${SUPABASE_URL}/rest/v1/rpc/tab_closed`, {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ p_tab_id: tabId }),
+      }).catch(() => {});
+    };
+    // Coming back from the browser's back/forward cache re-opens the tab.
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) beat();
+    };
     const id = setInterval(beat, HEARTBEAT_MS);
     const onVisible = () => document.visibilityState === "visible" && beat();
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", beat);
+    window.addEventListener("pagehide", onHide);
+    window.addEventListener("pageshow", onShow);
     return () => {
       clearInterval(id);
+      keep.data.subscription.unsubscribe();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", beat);
+      window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", onShow);
     };
   }, [uid]);
 
@@ -120,7 +165,7 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
     return () => document.documentElement.removeEventListener("mouseleave", onLeave);
   }, [isRunning]);
 
-  const value = useMemo(() => ({ runningTask }), [runningTask]);
+  const value = useMemo(() => ({ runningTask, graceMinutes }), [runningTask, graceMinutes]);
   return (
     <PresenceCtx.Provider value={value}>
       {children}
@@ -136,7 +181,10 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
         <p className="text-sm">
           <span className="font-semibold">{runningTask?.title}</span> is running. Keep this tab open until you complete it.
         </p>
-        <p className="mt-2 text-[13px] text-muted">If you close the app while a task is running, the task is discarded.</p>
+        <p className="mt-2 text-[13px] text-muted">
+          If you close this tab while a task is running, the task is discarded unless you reopen the app within {graceMinutes}{" "}
+          {graceMinutes === 1 ? "minute" : "minutes"}.
+        </p>
       </Modal>
 
       {/* The app's own warning: shown when the pointer heads for the tab bar or
@@ -144,7 +192,7 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
       <Modal
         open={isRunning && stayed}
         onClose={() => setStayed(false)}
-        title="Do not close the app yet"
+        title="Do not close this tab"
         width={480}
         footer={
           <>
@@ -160,11 +208,12 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
           </span>
           <div>
             <p className="text-sm">
-              <span className="font-semibold">{runningTask?.title}</span> is still running. If you close or leave the app now, this task
-              will be <span className="font-semibold text-danger">discarded</span> and your admin will be notified.
+              <span className="font-semibold">{runningTask?.title}</span> is still running. If you close this tab, the task will be{" "}
+              <span className="font-semibold text-danger">discarded</span> unless you reopen the app within {graceMinutes}{" "}
+              {graceMinutes === 1 ? "minute" : "minutes"}, and your admin will be notified.
             </p>
             <p className="mt-2 text-[13px] text-muted">
-              You can switch to other tabs, but keep this one open. Complete the task before you close the app.
+              You can switch to other tabs, and locking your laptop is fine. Keep this tab open and complete the task when you are done.
             </p>
           </div>
         </div>
@@ -184,7 +233,7 @@ function clock(total: number) {
 
 /** Always-visible strip under the top bar while a task is running. */
 export function RunningBar() {
-  const { runningTask } = usePresence();
+  const { runningTask, graceMinutes } = usePresence();
   const [, setTick] = useState(0);
   const on = !!runningTask;
   useEffect(() => {
@@ -212,7 +261,7 @@ export function RunningBar() {
             </span>
             <span className="min-w-0 max-w-full truncate font-medium">{runningTask.title}</span>
             <span className="font-semibold tnum">{clock(workedSeconds(runningTask))}</span>
-            <span className="text-muted sm:ml-auto">Do not close this tab until the task is complete. Closing it discards the task.</span>
+            <span className="text-muted sm:ml-auto">Keep this tab open until the task is complete. Closing it discards the task unless you return within {graceMinutes} min.</span>
           </div>
         </motion.div>
       ) : null}

@@ -5,6 +5,7 @@ import { Bell, CheckCheck, LogOut, Menu, Moon, Sun, Trash2, UserRound, X } from 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { supabaseBrowser } from "@/lib/supabase/client";
 import { fmtRelative } from "@/lib/time";
 import type { Notification } from "@/lib/types";
 import { AuthProvider, NotificationsProvider, useAuth, useNotifications, useTheme } from "./providers";
@@ -13,14 +14,17 @@ import { Avatar, Button, ErrorState, IconButton, Modal, Skeleton, cx } from "./u
 
 const memberLinks = [
   { href: "/my-day", label: "My Day" },
+  { href: "/goals", label: "Goals" },
   { href: "/leaderboard", label: "Leaderboard" },
 ];
 const adminLinks = [
   { href: "/admin", label: "Dashboard" },
   { href: "/admin/approvals", label: "Approvals" },
+  { href: "/admin/goals", label: "Goals" },
   { href: "/admin/team", label: "Team" },
   { href: "/admin/settings", label: "Settings" },
 ];
+const leaderboardLink = { href: "/leaderboard", label: "Leaderboard" };
 
 function isActive(path: string, href: string) {
   if (href === "/admin") return path === "/admin";
@@ -44,7 +48,7 @@ function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const isAdminRoute = path.startsWith("/admin");
-  const adminOnMyDay = !!profile && profile.role === "admin" && path === "/my-day";
+  const adminOnMyDay = !!profile && profile.role === "admin" && (path === "/my-day" || path === "/goals");
   const blocked = (!!profile && isAdminRoute && profile.role !== "admin") || adminOnMyDay;
 
   useEffect(() => {
@@ -99,6 +103,7 @@ function useGuardedSignOut() {
   const { signOut } = useAuth();
   const { runningTask } = usePresence();
   const [asking, setAsking] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const request = () => (runningTask ? setAsking(true) : signOut());
   const dialog = (
     <Modal
@@ -109,7 +114,15 @@ function useGuardedSignOut() {
       footer={
         <>
           <Button onClick={() => setAsking(false)}>Stay</Button>
-          <Button variant="danger" onClick={signOut}>
+          <Button
+            variant="danger"
+            loading={leaving}
+            onClick={async () => {
+              setLeaving(true);
+              await supabaseBrowser().rpc("discard_my_running_task");
+              await signOut();
+            }}
+          >
             Sign out and discard task
           </Button>
         </>
@@ -130,7 +143,7 @@ function TopNav() {
   const { request: signOut, dialog: signOutDialog } = useGuardedSignOut();
   const path = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
-  const links = profile ? (profile.role === "admin" ? [adminLinks[0], adminLinks[1], adminLinks[2], memberLinks[1], adminLinks[3]] : memberLinks) : [];
+  const links = profile ? (profile.role === "admin" ? [adminLinks[0], adminLinks[1], adminLinks[2], adminLinks[3], leaderboardLink, adminLinks[4]] : memberLinks) : [];
 
   useEffect(() => setMenuOpen(false), [path]);
   useEffect(() => {
@@ -347,8 +360,9 @@ function UserMenu({ className, onSignOut }: { className?: string; onSignOut: () 
 }
 
 function notifHref(n: Notification, admin: boolean) {
-  if (!admin) return "/my-day";
+  if (!admin) return n.type === "goal_approved" || n.type === "goal_rejected" ? "/goals" : "/my-day";
   if (n.type === "signup_request") return "/admin/team";
+  if (n.type === "goal_submitted") return "/admin/goals";
   if (n.type === "task_discarded" && n.subject_user_id) return `/admin/team/${n.subject_user_id}`;
   if (n.type === "task_submitted") return "/admin/approvals";
   if (n.type === "no_plan" && n.subject_user_id) return `/admin/team/${n.subject_user_id}`;

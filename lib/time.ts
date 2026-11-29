@@ -75,3 +75,34 @@ export function fmtBytes(n: number | null): string {
   if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
+
+/** Monday of the week containing the given PKT date (YYYY-MM-DD). */
+export function weekStart(date: string): string {
+  const dow = new Date(`${date}T12:00:00${OFFSET}`).getUTCDay(); // 0 = Sunday
+  return addDays(date, -((dow + 6) % 7));
+}
+export function monthStart(date: string): string {
+  return `${date.slice(0, 8)}01`;
+}
+export function nextMonthStart(date: string): string {
+  const y = Number(date.slice(0, 4));
+  const m = Number(date.slice(5, 7));
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+}
+export function monthEnd(start: string): string {
+  return addDays(nextMonthStart(start), -1);
+}
+const shortFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "numeric", month: "short" });
+const monthFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, month: "long", year: "numeric" });
+/** "23 Nov to 29 Nov" */
+export function fmtDateRange(from: string, to: string): string {
+  return `${shortFmt.format(new Date(`${from}T12:00:00${OFFSET}`))} to ${shortFmt.format(new Date(`${to}T12:00:00${OFFSET}`))}`;
+}
+/** "November 2026" */
+export function fmtMonth(start: string): string {
+  return monthFmt.format(new Date(`${start}T12:00:00${OFFSET}`));
+}
+/** Whole days from one PKT date to another (to - from). */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((new Date(`${to}T12:00:00${OFFSET}`).getTime() - new Date(`${from}T12:00:00${OFFSET}`).getTime()) / 86400000);
+}

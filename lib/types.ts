@@ -38,6 +38,8 @@ export interface Task {
   worked_seconds: number;
   credited_hours: number | null;
   discarded_at: string | null;
+  weekly_goal_id: string | null;
+  monthly_goal_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -58,7 +60,7 @@ export interface TaskProof {
 export interface Notification {
   id: string;
   recipient_id: string;
-  type: "task_overdue" | "task_submitted" | "task_approved" | "task_rejected" | "no_plan" | "reminder" | "signup_request" | "task_discarded";
+  type: "task_overdue" | "task_submitted" | "task_approved" | "task_rejected" | "no_plan" | "reminder" | "signup_request" | "task_discarded" | "goal_submitted" | "goal_approved" | "goal_rejected";
   task_id: string | null;
   subject_user_id: string | null;
   title: string;
@@ -127,4 +129,40 @@ export function countedHours(t: Pick<Task, "credited_hours" | "estimated_hours">
 export const ONLINE_WINDOW_MS = 90_000;
 export function isOnline(lastSeen: string | null | undefined, now = Date.now()): boolean {
   return !!lastSeen && now - new Date(lastSeen).getTime() < ONLINE_WINDOW_MS;
+}
+
+/* ------------------------------------------------------------------ */
+/* Goals                                                               */
+/* ------------------------------------------------------------------ */
+export type GoalPeriod = "weekly" | "monthly";
+export type GoalStatus = "pending_approval" | "approved" | "rejected";
+
+export interface Goal {
+  id: string;
+  user_id: string;
+  period: GoalPeriod;
+  period_start: string;
+  period_end: string;
+  title: string;
+  description: string;
+  target_hours: number;
+  status: GoalStatus;
+  decided_at: string | null;
+  rejection_reason: string | null;
+  created_at: string;
+}
+/** A goal plus how much work has been counted toward it (from the goal_stats view). */
+export interface GoalStats extends Goal {
+  approved_hours: number;
+  submitted_hours: number;
+  tasks_approved: number;
+  tasks_total: number;
+}
+export function normalizeGoal(g: GoalStats): GoalStats {
+  return {
+    ...g,
+    target_hours: Number(g.target_hours),
+    approved_hours: Number(g.approved_hours ?? 0),
+    submitted_hours: Number(g.submitted_hours ?? 0),
+  };
 }

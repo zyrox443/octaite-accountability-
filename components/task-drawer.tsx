@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { addProofLink, removeProof, signProofs, uploadProofFile, MAX_FILE_BYTES } from "@/lib/proofs";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { fmtBytes, fmtDateTime, fmtDuration, fmtHours } from "@/lib/time";
-import { displayStatus, workedSeconds, type Profile, type Task, type TaskProof } from "@/lib/types";
+import { displayStatus, workedSeconds, type Goal, type Profile, type Task, type TaskProof } from "@/lib/types";
 import { announceTasksChanged } from "./presence";
 import { overdueText } from "./task-card";
 import { Avatar, Button, Drawer, Field, Skeleton, StatusBadge, cx, inputClass, useToast } from "./ui";
@@ -50,6 +50,38 @@ export function TaskDrawer({
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const taskId = task?.id;
+  const goalUser = task?.user_id;
+  const goalDate = task?.task_date;
+  const weeklyLink = task?.weekly_goal_id ?? "";
+  const monthlyLink = task?.monthly_goal_id ?? "";
+  const [goalOptions, setGoalOptions] = useState<Goal[]>([]);
+
+  // Approved goals covering this task's date, so the task can be linked to them.
+  useEffect(() => {
+    setGoalOptions([]);
+    if (!taskId || !goalUser || !goalDate) return;
+    let active = true;
+    supabaseBrowser()
+      .from("goals")
+      .select("*")
+      .eq("user_id", goalUser)
+      .eq("status", "approved")
+      .lte("period_start", goalDate)
+      .gte("period_end", goalDate)
+      .then(({ data }) => {
+        if (active) setGoalOptions((data ?? []) as Goal[]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [taskId, goalUser, goalDate, weeklyLink, monthlyLink]);
+
+  async function linkGoal(column: "weekly_goal_id" | "monthly_goal_id", value: string) {
+    if (!task) return;
+    const { error } = await supabaseBrowser().from("tasks").update({ [column]: value || null }).eq("id", task.id);
+    if (error) return toast({ title: "Could not update the goal", body: error.message, tone: "error" });
+    onChanged();
+  }
 
   const loadProofs = useCallback(async (id: string) => {
     const { data } = await supabaseBrowser().from("task_proofs").select("*").eq("task_id", id).order("created_at");
@@ -301,7 +333,7 @@ export function TaskDrawer({
                 <p className="mt-1 text-[28px] font-bold leading-none tracking-tight tnum">{fmtClock(workedSeconds(task))}</p>
                 <p className="mt-1.5 text-xs text-muted">
                   {running
-                    ? "Keep this app open until you complete the task. If you close it while the task is running, the task is discarded."
+                    ? "Keep this tab open until you complete the task. Closing the tab discards it unless you reopen the app in time. Locking your laptop is fine."
                     : "Once started, the task runs until you complete it. It cannot be paused."}
                 </p>
               </div>
@@ -359,6 +391,49 @@ export function TaskDrawer({
             ) : null}
             {task.approved_at ? <Meta label="Approved" value={fmtDateTime(task.approved_at, true)} /> : null}
           </dl>
+
+          {goalOptions.length > 0 || weeklyLink || monthlyLink ? (
+            <div>
+              <h4 className="text-[13px] font-medium text-muted">Counts toward</h4>
+              {(canSubmit || (mode === "admin" && (task.status === "pending" || task.status === "overdue"))) ? (
+                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                  {(["weekly", "monthly"] as const).map((period) => {
+                    const options = goalOptions.filter((g) => g.period === period);
+                    if (!options.length) return null;
+                    const column = period === "weekly" ? "weekly_goal_id" : "monthly_goal_id";
+                    return (
+                      <label key={period} className="flex flex-col gap-1.5 text-[13px] font-medium">
+                        {period === "weekly" ? "Weekly goal" : "Monthly goal"}
+                        <select
+                          className={inputClass}
+                          value={task[column] ?? ""}
+                          onChange={(e) => linkGoal(column, e.target.value)}
+                        >
+                          <option value="">Not part of a goal</option>
+                          {options.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.title}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {goalOptions
+                    .filter((g) => g.id === weeklyLink || g.id === monthlyLink)
+                    .map((g) => (
+                      <span key={g.id} className="inline-flex min-h-8 items-center rounded-full bg-accent-tint px-3 text-[13px] font-medium text-accent-ink">
+                        {g.period === "weekly" ? "Weekly" : "Monthly"}: {g.title}
+                      </span>
+                    ))}
+                  {!weeklyLink && !monthlyLink ? <span className="text-[13px] text-muted">Not part of a goal</span> : null}
+                </div>
+              )}
+            </div>
+          ) : null}
 
           {task.submission_note && task.status !== "pending" && task.status !== "overdue" ? (
             <div>

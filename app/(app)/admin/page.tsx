@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { AlarmClock, ArrowRight, BellRing, CalendarX, CircleCheck, CircleCheckBig, Hourglass, Inbox, Plus } from "lucide-react";
+import { AlarmClock, ArrowRight, BellRing, CalendarX, CircleCheck, CircleCheckBig, Hourglass, Inbox, Plus, Target } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth, useTableChanges, useTick } from "@/components/providers";
@@ -24,6 +24,7 @@ export default function AdminDashboard() {
   const [people, setPeople] = useState<Profile[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [seen, setSeen] = useState<Record<string, string>>({});
+  const [pendingGoals, setPendingGoals] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Task | null>(null);
@@ -47,6 +48,8 @@ export default function AdminDashboard() {
     const sb = supabaseBrowser();
     await Promise.all([sb.rpc("mark_overdue_tasks"), sb.rpc("discard_abandoned_tasks")]);
     const today = pkDate();
+    const pg = await sb.from("goals").select("id", { count: "exact", head: true }).eq("status", "pending_approval");
+    setPendingGoals(pg.count ?? 0);
     const [t, p, s, pr] = await Promise.all([
       sb.from("tasks").select("*").or(`task_date.eq.${today},status.in.(overdue,submitted),started_at.not.is.null`).order("due_at"),
       sb.from("profiles").select("*").order("full_name"),
@@ -68,7 +71,7 @@ export default function AdminDashboard() {
     const id = setInterval(load, 30000);
     return () => clearInterval(id);
   }, [load]);
-  useTableChanges(["tasks", "profiles"], load);
+  useTableChanges(["tasks", "profiles", "goals"], load);
 
   const today = pkDate();
   const byId = useMemo(() => Object.fromEntries(people.map((p) => [p.id, p])), [people]);
@@ -156,6 +159,26 @@ export default function AdminDashboard() {
               <StatCard icon={<Hourglass size={18} />} label="Hours planned today" value={todays.reduce((s, t) => s + t.estimated_hours, 0)} decimals={2} suffix="h" context={`${onlineCount} of ${members.length} members online`} />
             </motion.div>
           </motion.div>
+
+          {pendingGoals > 0 ? (
+            <Link
+              href="/admin/goals"
+              className="lift mt-5 flex items-center justify-between gap-3 rounded-3xl border border-accent/50 bg-accent-tint px-5 py-4"
+            >
+              <span className="flex items-center gap-3">
+                <span className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-accent text-[#111111]">
+                  <Target size={18} />
+                </span>
+                <span>
+                  <span className="block text-sm font-semibold">
+                    {pendingGoals} {pendingGoals === 1 ? "goal is" : "goals are"} waiting for your approval
+                  </span>
+                  <span className="block text-[13px] text-muted">Members cannot count tasks toward a goal until you approve it.</span>
+                </span>
+              </span>
+              <ArrowRight size={16} className="flex-none" />
+            </Link>
+          ) : null}
 
           {/* Overdue panel */}
           <section className="mt-8 card card-danger overflow-hidden" aria-label="Overdue tasks">

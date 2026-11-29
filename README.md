@@ -13,6 +13,7 @@ A daily accountability app for a small team. Members plan their day, upload proo
 | `supabase/migrations/20261110010000_signup_reminders.sql` | Update 2: sign-up with approval, profile pictures, reminders |
 | `supabase/migrations/20261113000000_timers_presence.sql` | Update 3: task timers and actual hours, online status, auto-discard, siren reminders |
 | `supabase/migrations/20261113010000_no_pause.sql` | Update 4: removes the ability to pause a task |
+| `supabase/migrations/20261129000000_goals_tab_close.sql` | Update 5: weekly and monthly goals, and the tab-close rule for running tasks |
 | `supabase/go_live.sql` | Removes all sample data and creates your admin account |
 | `supabase/seed.sql` | Sample data: 1 admin, 4 members, sample tasks |
 | `.env.example` | The three keys the app needs |
@@ -45,7 +46,8 @@ pg_cron is what marks tasks as Overdue every 5 minutes.
 2. Open `supabase/migrations/20261110000000_init.sql` from this folder, copy everything, paste it into the editor and click **Run**. You should see "Success".
 3. Click **New query** again and do the same with `supabase/migrations/20261110010000_signup_reminders.sql`.
 4. Click **New query** again and do the same with `supabase/migrations/20261113000000_timers_presence.sql`.
-5. Click **New query** again. Copy everything from `supabase/seed.sql`, paste and **Run** (optional sample data).
+5. Click **New query** again and do the same with `supabase/migrations/20261113010000_no_pause.sql`, then `supabase/migrations/20261129000000_goals_tab_close.sql`.
+6. Click **New query** again. Copy everything from `supabase/seed.sql`, paste and **Run** (optional sample data).
 
 Run the migration only once. If you ever need to start again, the simplest way is to create a fresh Supabase project.
 
@@ -161,10 +163,21 @@ Submitted -> Rejected -> back to Pending (or Overdue if the due time has passed)
 - A task cannot be submitted until its timer has been started.
 - Hours counted for the leaderboard = time on the timer, capped at the estimate. Example: estimate 6h, submitted after 4h of work, counts as 4h.
 
-### Online status and leaving the app
-- A member shows as **Online** only while they are signed in with the app open in a browser tab. Switching to other tabs is fine.
-- Closing the tab (or signing out) while a task is running shows a confirmation. If the app stays closed longer than the allowance in **Settings** (3 minutes by default), the running task becomes **Discarded**: it earns no hours, the admin is notified, and it stays on record on the member's page.
-- While a task is running the app shows its own warning when the pointer heads for the tab bar or close button, and the browser asks for confirmation on close.
+### Online status and closing the app
+- A member shows as **Online** while signed in with the app open in a browser tab. Switching to other tabs is fine.
+- While a task is running, **closing the tab** is the only thing that can discard it. The app tells the server as the tab closes, then waits the number of minutes set in **Settings** (3 by default). If the member reopens the app in that time, nothing happens. If not, the task becomes **Discarded**: it earns no hours, the admin is notified, and it stays on record on the member's page.
+- **Locking, closing or switching off a laptop with the tab left open never discards a task.** No close signal is sent, so the task keeps running.
+- With two tabs open, closing one does nothing; the wait starts only when the last tab is closed.
+- The browser asks for confirmation when the tab is closed, and the app shows its own warning when the pointer heads for the tab bar.
+- Signing out while a task is running asks for confirmation and then discards the task.
+- If a browser crashes or the power is cut, no close signal is sent, so the task is not discarded.
+
+### Weekly and monthly goals
+- Each member can propose **one weekly goal and one monthly goal** per period on the **Goals** page (weeks run Monday to Sunday). A goal has a title, optional details and a **target in hours**.
+- The admin gets a notification and approves or rejects each goal (a reason is required to reject) on the admin **Goals** page. A rejected goal can be edited and resubmitted. Once approved, only the admin can change it.
+- When a member adds a task, the matching approved weekly and monthly goals are pre-selected; they can untick them. A task can also be linked or unlinked later from its details, until it is completed.
+- A goal's progress is the **counted hours** of its **approved** tasks (time worked, capped at the estimate). Hours waiting for approval are shown separately.
+- Members see progress on My Day and Goals. The admin sees every member's progress on the Goals page and on each member's page.
 
 ### Reminders
 - **Remind** on the Dashboard makes the member's app play a siren and show a pop-up that blocks the app until they click **Sorry, starting now**.

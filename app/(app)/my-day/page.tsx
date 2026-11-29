@@ -1,7 +1,9 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { GoalBar, goalFraction } from "@/components/goal-card";
 import { AlarmClock, CalendarCheck, CircleCheckBig, ListTodo, Plus, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth, useTableChanges, useTick } from "@/components/providers";
 import { TaskCard } from "@/components/task-card";
@@ -9,13 +11,14 @@ import { TaskDrawer } from "@/components/task-drawer";
 import { TaskFormModal } from "@/components/task-form";
 import { Button, CountUp, EmptyState, ErrorState, ProgressRing, SectionTitle, Skeleton, StatCard, stagger, staggerItem } from "@/components/ui";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { fmtHours, fmtLongDay, pkDate, pkHM } from "@/lib/time";
-import { normalizeTask, type Task } from "@/lib/types";
+import { fmtHours, fmtLongDay, monthStart, pkDate, pkHM, weekStart } from "@/lib/time";
+import { normalizeGoal, normalizeTask, type GoalStats, type Task } from "@/lib/types";
 
 export default function MyDayPage() {
   const { profile } = useAuth();
   const uid = profile!.id;
   const [tasks, setTasks] = useState<Task[] | null>(null);
+  const [goals, setGoals] = useState<GoalStats[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -34,6 +37,8 @@ export default function MyDayPage() {
     if (err) return setError(err.message);
     setError(null);
     setTasks((data as Task[]).map(normalizeTask));
+    const gs = await sb.from("goal_stats").select("*").eq("user_id", uid).in("period_start", [weekStart(today), monthStart(today)]);
+    if (gs.data) setGoals((gs.data as GoalStats[]).map(normalizeGoal));
   }, [uid]);
 
   useEffect(() => {
@@ -42,7 +47,7 @@ export default function MyDayPage() {
     const id = setInterval(load, 60000);
     return () => clearInterval(id);
   }, [load]);
-  useTableChanges(["tasks"], load);
+  useTableChanges(["tasks", "goals"], load);
 
   const today = pkDate();
   const groups = useMemo(() => {
@@ -149,6 +154,43 @@ export default function MyDayPage() {
             <motion.div variants={staggerItem}>
               <StatCard icon={<AlarmClock size={18} />} label="Overdue" value={stats.overdue} tone="danger" context={stats.overdue ? "Needs proof now" : "Nothing overdue"} />
             </motion.div>
+          </motion.div>
+
+          <motion.div variants={stagger} initial="hidden" animate="show" className="mt-5 grid gap-3 sm:grid-cols-2 sm:gap-4">
+            {(["weekly", "monthly"] as const).map((period) => {
+              const g = goals.find((x) => x.period === period && x.period_start === (period === "weekly" ? weekStart(today) : monthStart(today)));
+              return (
+                <motion.div key={period} variants={staggerItem}>
+                  <Link href="/goals" className="card lift block p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[13px] font-semibold text-accent-ink">{period === "weekly" ? "This week's goal" : "This month's goal"}</p>
+                      {g ? (
+                        <span className="text-xs font-semibold text-muted tnum">
+                          {g.status === "approved" ? `${Math.round(goalFraction(g) * 100)}%` : g.status === "rejected" ? "Rejected" : "Awaiting approval"}
+                        </span>
+                      ) : null}
+                    </div>
+                    {g ? (
+                      <>
+                        <p className="mt-1 truncate text-sm font-medium">{g.title}</p>
+                        {g.status === "approved" ? (
+                          <div className="mt-3 flex flex-col gap-1.5">
+                            <GoalBar g={g} />
+                            <p className="text-xs text-muted tnum">
+                              {fmtHours(g.approved_hours)}h of {fmtHours(g.target_hours)}h
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="mt-1 text-xs text-muted">{g.status === "rejected" ? "Open Goals to fix and resubmit." : "Tasks can count toward it once approved."}</p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="mt-1 text-sm text-muted">No {period} goal yet. Set one so your daily tasks have a target.</p>
+                    )}
+                  </Link>
+                </motion.div>
+              );
+            })}
           </motion.div>
 
           {groups.due.length > 0 ? (
