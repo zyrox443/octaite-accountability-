@@ -328,18 +328,18 @@ export function TaskDrawer({
               <div className="min-w-0">
                 <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: running ? "var(--running)" : "var(--muted)" }}>
                   {running ? <span className="live-dot" aria-hidden /> : null}
-                  {running ? "Task running" : task.worked_seconds > 0 ? "Stopped" : "Not started"}
+                  {running ? "Task running" : task.worked_seconds > 0 ? "Paused" : "Not started"}
                 </p>
                 <p className="mt-1 text-[28px] font-bold leading-none tracking-tight tnum">{fmtClock(workedSeconds(task))}</p>
                 <p className="mt-1.5 text-xs text-muted">
                   {running
-                    ? "Keep this tab open until you complete the task. Closing the tab discards it unless you reopen the app in time. Locking your laptop is fine."
-                    : "Once started, the task runs until you complete it. It cannot be paused."}
+                    ? "Keep this tab open until you complete the task. If you close your laptop it pauses by itself; closing the tab discards it unless you reopen the app in time."
+                    : "Once started, the task keeps running until you complete it. It pauses by itself if your laptop is closed, and you resume it when you are back."}
                 </p>
               </div>
               {running ? null : (
                 <Button variant="primary" onClick={startTimer} loading={busy === "timer"} className="flex-none">
-                  <Play size={16} /> {task.worked_seconds > 0 ? "Continue task" : "Start task"}
+                  <Play size={16} /> {task.worked_seconds > 0 ? "Resume task" : "Start task"}
                 </Button>
               )}
             </div>

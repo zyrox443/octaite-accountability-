@@ -38,6 +38,7 @@ export interface Task {
   worked_seconds: number;
   credited_hours: number | null;
   discarded_at: string | null;
+  auto_paused_at: string | null;
   weekly_goal_id: string | null;
   monthly_goal_id: string | null;
   created_at: string;

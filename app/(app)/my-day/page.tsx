@@ -81,7 +81,7 @@ export default function MyDayPage() {
         : t.rejection_reason
           ? "Resubmit proof"
           : t.worked_seconds > 0
-            ? "Continue or complete"
+            ? "Resume or complete"
             : "Start task"
       : "View";
 

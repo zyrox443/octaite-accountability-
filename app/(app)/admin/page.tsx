@@ -51,7 +51,7 @@ export default function AdminDashboard() {
     const pg = await sb.from("goals").select("id", { count: "exact", head: true }).eq("status", "pending_approval");
     setPendingGoals(pg.count ?? 0);
     const [t, p, s, pr] = await Promise.all([
-      sb.from("tasks").select("*").or(`task_date.eq.${today},status.in.(overdue,submitted),started_at.not.is.null`).order("due_at"),
+      sb.from("tasks").select("*").or(`task_date.eq.${today},status.in.(overdue,submitted),started_at.not.is.null,auto_paused_at.not.is.null`).order("due_at"),
       sb.from("profiles").select("*").order("full_name"),
       sb.from("settings").select("*").eq("id", 1).single(),
       sb.from("presence").select("user_id,last_seen_at"),
@@ -281,6 +281,9 @@ export default function AdminDashboard() {
                   const inReview = mine.filter((t) => t.status === "submitted").length;
                   const online = isOnline(seen[m.id]);
                   const runningTask = list.find((t) => t.user_id === m.id && t.started_at);
+                  const pausedTask = runningTask
+                    ? undefined
+                    : list.find((t) => t.user_id === m.id && !t.started_at && t.auto_paused_at && (t.status === "pending" || t.status === "overdue"));
                   const discardedToday = todaysAll.filter((t) => t.user_id === m.id && t.status === "discarded").length;
                   return (
                     <motion.div key={m.id} variants={staggerItem}>
@@ -311,10 +314,15 @@ export default function AdminDashboard() {
                             </div>
                           ))}
                         </dl>
-                        <p className="mt-3 truncate text-xs font-medium tnum" style={{ color: runningTask ? "var(--running)" : "var(--muted)" }}>
+                        <p
+                          className="mt-3 truncate text-xs font-medium tnum"
+                          style={{ color: runningTask ? "var(--running)" : pausedTask ? "var(--accent-ink)" : "var(--muted)" }}
+                        >
                           {runningTask
                             ? `Working on: ${runningTask.title} · ${fmtDuration(workedSeconds(runningTask) * 1000)}`
-                            : online
+                            : pausedTask
+                              ? `Paused (laptop closed): ${pausedTask.title}`
+                              : online
                               ? "No task running"
                               : "Not in the app"}
                         </p>

@@ -14,6 +14,7 @@ A daily accountability app for a small team. Members plan their day, upload proo
 | `supabase/migrations/20261113000000_timers_presence.sql` | Update 3: task timers and actual hours, online status, auto-discard, siren reminders |
 | `supabase/migrations/20261113010000_no_pause.sql` | Update 4: removes the ability to pause a task |
 | `supabase/migrations/20261129000000_goals_tab_close.sql` | Update 5: weekly and monthly goals, and the tab-close rule for running tasks |
+| `supabase/migrations/20261201000000_auto_pause.sql` | Update 6: a running task pauses by itself when the laptop is closed |
 | `supabase/go_live.sql` | Removes all sample data and creates your admin account |
 | `supabase/seed.sql` | Sample data: 1 admin, 4 members, sample tasks |
 | `.env.example` | The three keys the app needs |
@@ -46,7 +47,7 @@ pg_cron is what marks tasks as Overdue every 5 minutes.
 2. Open `supabase/migrations/20261110000000_init.sql` from this folder, copy everything, paste it into the editor and click **Run**. You should see "Success".
 3. Click **New query** again and do the same with `supabase/migrations/20261110010000_signup_reminders.sql`.
 4. Click **New query** again and do the same with `supabase/migrations/20261113000000_timers_presence.sql`.
-5. Click **New query** again and do the same with `supabase/migrations/20261113010000_no_pause.sql`, then `supabase/migrations/20261129000000_goals_tab_close.sql`.
+5. Click **New query** again and do the same with `supabase/migrations/20261113010000_no_pause.sql`, then `supabase/migrations/20261129000000_goals_tab_close.sql`, then `supabase/migrations/20261201000000_auto_pause.sql`.
 6. Click **New query** again. Copy everything from `supabase/seed.sql`, paste and **Run** (optional sample data).
 
 Run the migration only once. If you ever need to start again, the simplest way is to create a fresh Supabase project.
@@ -159,14 +160,15 @@ Submitted -> Rejected -> back to Pending (or Overdue if the due time has passed)
 - The original due time is stored permanently next to the current due time and the actual completion time.
 
 ### Task timer and actual hours
-- A member opens a task and clicks **Start task**. A timer runs until they click **Complete task**. There is no pause. Only one task can run at a time.
+- A member opens a task and clicks **Start task**. A timer runs until they click **Complete task**. There is no pause button. Only one task can run at a time.
+- **Closing the laptop pauses the task.** If the app is not heard from for 2 minutes (laptop closed or asleep, or the connection is lost), the running task is paused automatically and the time away is not counted. When the member is back, the app plays a siren and shows a "Your task was paused" pop-up that blocks the app until they click **Resume task**; the siren stops when they do. If an admin reminder arrives at the same time, the reminder shows first.
 - A task cannot be submitted until its timer has been started.
 - Hours counted for the leaderboard = time on the timer, capped at the estimate. Example: estimate 6h, submitted after 4h of work, counts as 4h.
 
 ### Online status and closing the app
 - A member shows as **Online** while signed in with the app open in a browser tab. Switching to other tabs is fine.
 - While a task is running, **closing the tab** is the only thing that can discard it. The app tells the server as the tab closes, then waits the number of minutes set in **Settings** (3 by default). If the member reopens the app in that time, nothing happens. If not, the task becomes **Discarded**: it earns no hours, the admin is notified, and it stays on record on the member's page.
-- **Locking, closing or switching off a laptop with the tab left open never discards a task.** No close signal is sent, so the task keeps running.
+- **Closing or locking a laptop with the tab left open never discards a task.** It pauses the task instead (see above). A task that is already paused cannot be discarded.
 - With two tabs open, closing one does nothing; the wait starts only when the last tab is closed.
 - The browser asks for confirmation when the tab is closed, and the app shows its own warning when the pointer heads for the tab bar.
 - Signing out while a task is running asks for confirmation and then discards the task.

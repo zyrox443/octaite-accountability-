@@ -124,7 +124,7 @@ export default function SettingsPage() {
             <Field
               label="Wait this many minutes after a tab is closed before discarding a running task"
               error={errors.grace}
-              hint="A member must keep the app open in a browser tab while a task is running. If they close that tab, they can reopen the app within this time to keep the task; after that it is discarded. Locking or switching off a laptop with the tab left open never discards a task."
+              hint="A member must keep the app open in a browser tab while a task is running. If they close that tab, they can reopen the app within this time to keep the task; after that it is discarded. A laptop that is closed or asleep with the tab left open pauses the task instead of discarding it."
 
               className="max-w-[420px]"
             >
